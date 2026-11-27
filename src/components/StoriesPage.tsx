@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import type { ShopifyProduct } from '../lib/shopify';
 
 interface StoriesPageProps {
@@ -11,126 +11,221 @@ interface StoriesPageProps {
 export function StoriesPage({ products, initialProductId, onBack, onSelectProduct }: StoriesPageProps) {
   // Find initial product index
   const initialIndex = Math.max(0, products.findIndex(p => p.id === initialProductId));
-  
+
   const [currentProductIndex, setCurrentProductIndex] = useState(initialIndex);
   const [currentSlide, setCurrentSlide] = useState(0);
+  const [manualPaused, setManualPaused] = useState(false);
+  const [holdPaused, setHoldPaused] = useState(false);
+
+  const isPaused = manualPaused || holdPaused;
+
+  const elapsedRef = useRef(0);
+  const slideStartRef = useRef<number | null>(null);
+  const lastSlideKeyRef = useRef('');
+  const holdTimerRef = useRef<number | null>(null);
+  const didHoldPauseRef = useRef(false);
+  const holdSuppressClickUntilRef = useRef(0);
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   // Sync initial product change if opened with a different one
   useEffect(() => {
     const idx = Math.max(0, products.findIndex(p => p.id === initialProductId));
     setCurrentProductIndex(idx);
     setCurrentSlide(0);
+    setManualPaused(false);
+    setHoldPaused(false);
+    elapsedRef.current = 0;
   }, [initialProductId, products]);
 
   const product = products[currentProductIndex];
 
-  if (!product) {
-    return (
-      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <button onClick={onBack}>Go Back</button>
-      </div>
-    );
-  }
-
-  const storyTexts = product.storyTexts && product.storyTexts.length > 0 
-    ? product.storyTexts 
-    : [product.title]; 
+  const storyTexts = product?.storyTexts && product.storyTexts.length > 0
+    ? product.storyTexts
+    : [product?.title || ''];
 
   const slideCount = storyTexts.length;
-  const slideDuration = 5000; 
+  const slideDuration = 5000;
 
   // Reset slide when product changes
   useEffect(() => {
     setCurrentSlide(0);
+    elapsedRef.current = 0;
   }, [currentProductIndex]);
 
-  // Auto-advance logic
+  const advanceNext = useCallback(() => {
+    elapsedRef.current = 0;
+    if (currentSlide < slideCount - 1) {
+      setCurrentSlide((prev) => prev + 1);
+    } else if (currentProductIndex < products.length - 1) {
+      setCurrentProductIndex((prev) => prev + 1);
+    } else {
+      onBack();
+    }
+  }, [currentSlide, slideCount, currentProductIndex, products.length, onBack]);
+
+  const advancePrev = useCallback(() => {
+    elapsedRef.current = 0;
+    if (currentSlide > 0) {
+      setCurrentSlide((prev) => prev - 1);
+    } else if (currentProductIndex > 0) {
+      setCurrentProductIndex((prev) => prev - 1);
+    }
+  }, [currentSlide, currentProductIndex]);
+
+  // Synchronized auto-advance timer with pause/resume memory
   useEffect(() => {
-    const timer = setInterval(() => {
-      if (currentSlide < slideCount - 1) {
-        setCurrentSlide(prev => prev + 1);
-      } else {
-        // End of product's slides -> next product
-        if (currentProductIndex < products.length - 1) {
-          setCurrentProductIndex(prev => prev + 1);
-        } else {
-          // End of all stories
-          clearInterval(timer);
-          onBack();
-        }
+    if (!product) return;
+
+    const slideKey = `${currentProductIndex}-${currentSlide}`;
+    if (lastSlideKeyRef.current !== slideKey) {
+      elapsedRef.current = 0;
+      lastSlideKeyRef.current = slideKey;
+    }
+
+    if (isPaused) {
+      return;
+    }
+
+    const remaining = Math.max(0, slideDuration - elapsedRef.current);
+    slideStartRef.current = performance.now();
+
+    const timer = window.setTimeout(() => {
+      advanceNext();
+    }, remaining);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (slideStartRef.current !== null) {
+        elapsedRef.current += performance.now() - slideStartRef.current;
+        slideStartRef.current = null;
       }
-    }, slideDuration);
-    
-    return () => clearInterval(timer);
-  }, [slideCount, currentSlide, currentProductIndex, products.length, onBack]);
+    };
+  }, [product, isPaused, currentSlide, currentProductIndex, slideDuration, advanceNext]);
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearHoldTimer();
+    };
+  }, []);
 
   const handleNext = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (currentSlide < slideCount - 1) {
-      setCurrentSlide(prev => prev + 1);
-    } else {
-      if (currentProductIndex < products.length - 1) {
-        setCurrentProductIndex(prev => prev + 1);
-      } else {
-        onBack();
-      }
-    }
+    if (performance.now() < holdSuppressClickUntilRef.current) return;
+    advanceNext();
   };
 
   const handlePrev = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (currentSlide > 0) {
-      setCurrentSlide(prev => prev - 1);
-    } else {
-      if (currentProductIndex > 0) {
-        setCurrentProductIndex(prev => prev - 1);
-      }
+    if (performance.now() < holdSuppressClickUntilRef.current) return;
+    advancePrev();
+  };
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a')) return;
+
+    const isMobileHoldContext = e.pointerType === 'touch' || window.innerWidth <= 850;
+    if (!isMobileHoldContext || e.button > 0) return;
+
+    pointerStartRef.current = { x: e.clientX, y: e.clientY };
+    didHoldPauseRef.current = false;
+
+    clearHoldTimer();
+    holdTimerRef.current = window.setTimeout(() => {
+      didHoldPauseRef.current = true;
+      setHoldPaused(true);
+    }, 150);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!pointerStartRef.current || didHoldPauseRef.current) return;
+    const dx = Math.abs(e.clientX - pointerStartRef.current.x);
+    const dy = Math.abs(e.clientY - pointerStartRef.current.y);
+    if (dx > 12 || dy > 12) {
+      clearHoldTimer();
     }
   };
 
-  const [touchStart, setTouchStart] = useState<{ x: number; y: number } | null>(null);
+  const releasePointerHold = () => {
+    clearHoldTimer();
+    pointerStartRef.current = null;
+    if (didHoldPauseRef.current) {
+      holdSuppressClickUntilRef.current = performance.now() + 450;
+      didHoldPauseRef.current = false;
+      setHoldPaused(false);
+    }
+  };
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    setTouchStart({
-      x: e.targetTouches[0].clientX,
-      y: e.targetTouches[0].clientY,
-    });
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a')) return;
+
+    const touch = e.targetTouches?.[0] ?? e.touches?.[0];
+    if (!touch) return;
+
+    touchStartRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+    };
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (!touchStart) return;
-    const touchEndX = e.changedTouches[0].clientX;
-    const touchEndY = e.changedTouches[0].clientY;
-    const diffX = touchStart.x - touchEndX;
-    const diffY = touchStart.y - touchEndY;
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+
+    if (didHoldPauseRef.current || performance.now() < holdSuppressClickUntilRef.current) {
+      return;
+    }
+
+    if (!start) return;
+
+    const touch = e.changedTouches?.[0];
+    if (!touch) return;
+
+    const diffX = start.x - touch.clientX;
+    const diffY = start.y - touch.clientY;
 
     // Swipe down on phone to close stories (native Instagram gesture)
     if (diffY < -60 && Math.abs(diffY) > Math.abs(diffX) * 1.3) {
       onBack();
-      setTouchStart(null);
       return;
     }
 
     // Horizontal swipe (left = next, right = prev)
     if (Math.abs(diffX) > 40 && Math.abs(diffX) > Math.abs(diffY)) {
       if (diffX > 0) {
-        handleNext();
+        advanceNext();
       } else {
-        handlePrev();
+        advancePrev();
       }
     }
-    setTouchStart(null);
   };
 
-  // Keyboard navigation for PC (Arrow keys, Spacebar, Escape)
+  const handleTouchCancel = () => {
+    touchStartRef.current = null;
+    releasePointerHold();
+  };
+
+  // Keyboard navigation & pause/play for PC (Arrow keys, Spacebar/P, Escape)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight' || e.key === ' ') {
+      if (e.key === ' ' || e.key.toLowerCase() === 'p') {
         e.preventDefault();
-        handleNext();
+        setManualPaused((prev) => !prev);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        advanceNext();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        handlePrev();
+        advancePrev();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         onBack();
@@ -139,7 +234,15 @@ export function StoriesPage({ products, initialProductId, onBack, onSelectProduc
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentSlide, currentProductIndex, slideCount, products.length, onBack]);
+  }, [advanceNext, advancePrev, onBack]);
+
+  if (!product) {
+    return (
+      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <button onClick={onBack}>Go Back</button>
+      </div>
+    );
+  }
 
   const bgPc = product.storyBgPc || '/assets/story-bg.jpg'; 
   const bgMobile = product.storyBgMobile || bgPc;
@@ -165,10 +268,21 @@ export function StoriesPage({ products, initialProductId, onBack, onSelectProduc
     <div 
       className="story-viewer-container" 
       style={{ position: 'fixed', inset: 0, zIndex: 9999, backgroundColor: '#000', touchAction: 'pan-y' }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={releasePointerHold}
+      onPointerCancel={releasePointerHold}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <style>{`
+        .story-viewer-container {
+          user-select: none;
+          -webkit-user-select: none;
+          -webkit-touch-callout: none;
+        }
         .story-bg {
           position: absolute;
           inset: 0;
@@ -524,6 +638,7 @@ export function StoriesPage({ products, initialProductId, onBack, onSelectProduc
 
         .story-progress-fill.active {
           animation: fillProgress 5s linear forwards;
+          animation-play-state: ${isPaused ? 'paused' : 'running'};
         }
 
         .story-progress-fill.completed {
@@ -535,53 +650,123 @@ export function StoriesPage({ products, initialProductId, onBack, onSelectProduc
           to { width: 100%; }
         }
 
-        .story-close-btn {
+        .story-controls-top-right {
           position: absolute;
           top: max(22px, env(safe-area-inset-top, 22px));
           right: 18px;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          z-index: 60;
+        }
+
+        .story-control-btn {
           width: 38px;
           height: 38px;
           display: flex;
           align-items: center;
           justify-content: center;
-          background: rgba(14, 10, 8, 0.4);
+          background: rgba(14, 10, 8, 0.45);
           backdrop-filter: blur(8px);
           -webkit-backdrop-filter: blur(8px);
-          border: 1px solid rgba(255, 255, 255, 0.2);
-          border-radius: 50%;
+          border: 1px solid rgba(255, 255, 255, 0.25);
           color: #F8F5EE;
           cursor: pointer;
-          z-index: 60;
           transition: all 0.25s ease;
         }
-        .story-close-btn:hover {
+
+        .story-control-btn:hover,
+        .story-pause-btn.is-paused {
           background: #6E4918;
           color: #fff;
+          border-color: rgba(255, 255, 255, 0.45);
+        }
+
+        .story-close-btn:hover {
           transform: rotate(90deg) scale(1.05);
+        }
+
+        .story-pause-pill {
+          position: absolute;
+          top: max(26px, calc(env(safe-area-inset-top, 22px) + 4px));
+          left: 18px;
+          z-index: 60;
+          padding: 4px 10px;
+          background: rgba(14, 10, 8, 0.55);
+          backdrop-filter: blur(8px);
+          -webkit-backdrop-filter: blur(8px);
+          border: 1px solid rgba(255, 255, 255, 0.22);
+          color: #F8F5EE;
+          font-family: var(--font-mono, 'Barlow Condensed', monospace);
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.2em;
+          text-transform: uppercase;
+          pointer-events: none;
+        }
+
+        @media (max-width: 850px) {
+          .story-pause-btn {
+            display: none !important;
+          }
         }
       `}</style>
 
       {/* Background */}
       <div className="story-bg" />
 
-      {/* Close Button */}
-      <button 
-        onClick={onBack}
-        className="story-close-btn"
-        aria-label="Close stories"
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-          <line x1="18" y1="6" x2="6" y2="18"></line>
-          <line x1="6" y1="6" x2="18" y2="18"></line>
-        </svg>
-      </button>
+      {/* Paused Status Indicator */}
+      {isPaused && (
+        <div className="story-pause-pill" role="status" aria-live="polite">
+          PAUSED
+        </div>
+      )}
+
+      {/* Top-Right Controls: Pause/Play (Laptop/Desktop) & Close */}
+      <div className="story-controls-top-right">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            e.currentTarget.blur();
+            setManualPaused((prev) => !prev);
+          }}
+          className={`story-control-btn story-pause-btn ${manualPaused ? 'is-paused' : ''}`}
+          aria-label={manualPaused ? 'Resume story' : 'Pause story'}
+          title={manualPaused ? 'Resume story (Space)' : 'Pause story (Space)'}
+        >
+          {manualPaused ? (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <polygon points="7,5 19,12 7,19" />
+            </svg>
+          ) : (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="5" width="4" height="14" />
+              <rect x="14" y="5" width="4" height="14" />
+            </svg>
+          )}
+        </button>
+
+        <button 
+          type="button"
+          onClick={onBack}
+          className="story-control-btn story-close-btn"
+          aria-label="Close stories"
+          title="Close stories (Esc)"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
 
       {/* Progress Bars */}
       <div className="story-progress-container">
         {Array.from({ length: slideCount }).map((_, idx) => (
           <div key={idx} className="story-progress-bar">
             <div 
-              key={`${idx}-${currentSlide === idx ? 'active' : ''}`}
+              key={`${currentProductIndex}-${idx}-${currentSlide === idx ? 'active' : ''}`}
               className={`story-progress-fill ${idx < currentSlide ? 'completed' : idx === currentSlide ? 'active' : ''}`} 
             />
           </div>
@@ -605,6 +790,7 @@ export function StoriesPage({ products, initialProductId, onBack, onSelectProduc
             <img 
               src={currentImage} 
               alt={product.title}
+              draggable={false}
               className="story-hero-img"
             />
           </div>

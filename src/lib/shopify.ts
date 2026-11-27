@@ -79,6 +79,14 @@ export interface ShopifyCart {
   lines: CartLineItem[];
 }
 
+export interface ShopifyPage {
+  id: string;
+  handle: string;
+  title: string;
+  body: string;
+  bodySummary: string;
+}
+
 const PRODUCT_FRAGMENT = `
   fragment ProductFields on Product {
     id
@@ -804,5 +812,68 @@ export async function updateCartCountry(cartId: string, countryCode: string): Pr
     }
   } catch(e) {}
   return null;
+}
+
+export async function getAboutPages(): Promise<{
+  about: ShopifyPage | null;
+  ourStory: ShopifyPage | null;
+  founderStory: ShopifyPage | null;
+}> {
+  const query = `
+    query GetAboutPages {
+      about: page(handle: "about") {
+        id
+        handle
+        title
+        body
+        bodySummary
+      }
+      aboutUs: page(handle: "about-us") {
+        id
+        handle
+        title
+        body
+        bodySummary
+      }
+      ourStory: page(handle: "our-story") {
+        id
+        handle
+        title
+        body
+        bodySummary
+      }
+      founderStory: page(handle: "founder-story") {
+        id
+        handle
+        title
+        body
+        bodySummary
+      }
+    }
+  `;
+
+  try {
+    const data = await shopifyFetch<{
+      about: ShopifyPage | null;
+      aboutUs: ShopifyPage | null;
+      ourStory: ShopifyPage | null;
+      founderStory: ShopifyPage | null;
+    }>(query);
+
+    const hasContent = (page: ShopifyPage | null | undefined) =>
+      Boolean(page && page.body && page.body.replace(/<[^>]+>/g, "").trim().length > 0);
+
+    return {
+      about: hasContent(data.about)
+        ? data.about
+        : hasContent(data.aboutUs)
+        ? data.aboutUs
+        : null,
+      ourStory: hasContent(data.ourStory) ? data.ourStory : null,
+      founderStory: hasContent(data.founderStory) ? data.founderStory : null,
+    };
+  } catch {
+    return { about: null, ourStory: null, founderStory: null };
+  }
 }
 

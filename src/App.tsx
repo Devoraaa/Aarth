@@ -16,7 +16,8 @@ import { ShippingPage } from './components/ShippingPage';
 import { TermsPage } from './components/TermsPage';
 import { CollectionPage } from './components/CollectionPage';
 import { StoriesPage } from './components/StoriesPage';
-import { NewsletterPopup } from './components/NewsletterPopup';
+import { AboutPage } from './components/AboutPage';
+// import { NewsletterPopup } from './components/NewsletterPopup';
 
 function StorefrontContent() {
   const [scrolled, setScrolled] = useState(false);
@@ -35,14 +36,55 @@ function StorefrontContent() {
   const [products, setProducts] = useState<ShopifyProduct[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<ShopifyProduct | null>(null);
+  const [storyProductId, setStoryProductId] = useState<string>('');
   const [showContactPage, setShowContactPage] = useState(false);
   const [showStoriesPage, setShowStoriesPage] = useState(false);
+  const [showAboutPage, setShowAboutPage] = useState(false);
   const [showCollectionPage, setShowCollectionPage] = useState(false);
   const [showRefundsPage, setShowRefundsPage] = useState(false);
   const [showShippingPage, setShowShippingPage] = useState(false);
   const [showTermsPage, setShowTermsPage] = useState(false);
   const [heroImages, setHeroImages] = useState<{ desktop: string | null; mobile: string | null }>({ desktop: null, mobile: null });
   const [contactVideoUrl, setContactVideoUrl] = useState<string | null>(null);
+
+  type StorefrontView =
+    | 'home'
+    | 'collection'
+    | 'stories'
+    | 'about'
+    | 'contact'
+    | 'terms'
+    | 'shipping'
+    | 'refunds'
+    | 'product';
+
+  const navigateToView = (view: StorefrontView, product: ShopifyProduct | null = null) => {
+    setShowCollectionPage(view === 'collection');
+    setShowStoriesPage(view === 'stories');
+    setShowAboutPage(view === 'about');
+    setShowTermsPage(view === 'terms');
+    setShowShippingPage(view === 'shipping');
+    setShowRefundsPage(view === 'refunds');
+    setShowContactPage(view === 'contact');
+    setSelectedProduct(view === 'product' ? product : null);
+    if (view === 'stories') {
+      setStoryProductId(product?.id || '');
+    } else {
+      setStoryProductId('');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const syncAboutHash = () => {
+      if (window.location.hash === '#about') {
+        navigateToView('about');
+      }
+    };
+    syncAboutHash();
+    window.addEventListener('hashchange', syncAboutHash);
+    return () => window.removeEventListener('hashchange', syncAboutHash);
+  }, []);
 
   // Video Reel Interactive Play/Pause
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -155,7 +197,7 @@ function StorefrontContent() {
         <div className="nav-left">
           {/* Desktop navigation links with Running Stitch */}
           <div className="desktop-nav-links">
-            <a href="#collection" className="nav-link" onClick={(e) => { e.preventDefault(); setSelectedProduct(null); setShowContactPage(false); setShowStoriesPage(false); setShowCollectionPage(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+            <a href="#collection" className="nav-link" onClick={(e) => { e.preventDefault(); navigateToView('collection'); }}
             >
               <span className="nav-link-text">Collection</span>
               <span className="nav-running-stitch" aria-hidden="true" />
@@ -171,12 +213,7 @@ function StorefrontContent() {
                   className="nav-link"
                   onClick={(e) => {
                     e.preventDefault();
-                    // Optionally open first story on click
-                    setSelectedProduct(displayProducts[0]);
-                    setShowContactPage(false);
-                    setShowCollectionPage(false);
-                    setShowStoriesPage(true);
-                    window.scrollTo({ top: 0, behavior: "smooth" });
+                    navigateToView('stories', displayProducts[0] || null);
                   }}
                 >
                   <span className="nav-link-text">Stories</span>
@@ -191,11 +228,7 @@ function StorefrontContent() {
                         className="story-dropdown-card"
                         onClick={() => {
                           setStoriesMenuOpen(false);
-                          setSelectedProduct(prod);
-                          setShowContactPage(false);
-                          setShowCollectionPage(false);
-                          setShowStoriesPage(true);
-                          window.scrollTo({ top: 0, behavior: "smooth" });
+                          navigateToView('stories', prod);
                         }}
                       >
                         {prod.images[0]?.url && (
@@ -214,9 +247,7 @@ function StorefrontContent() {
               className="nav-link"
               onClick={(e) => {
                 e.preventDefault();
-                setShowStoriesPage(false);
-                setShowContactPage(true); setShowCollectionPage(false);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                navigateToView('contact');
               }}
             >
               <span className="nav-link-text">Contact</span>
@@ -231,11 +262,7 @@ function StorefrontContent() {
             className="brand-logo-link"
               onClick={(e) => {
                 e.preventDefault();
-                setSelectedProduct(null);
-                setShowContactPage(false);
-                setShowStoriesPage(false);
-                setShowCollectionPage(false);
-                window.scrollTo({ top: 0, behavior: "smooth" });
+                navigateToView('home');
               }}
           >
             <div className="brand-logo-box">
@@ -317,7 +344,7 @@ function StorefrontContent() {
               >
                 <span>00</span> Search
               </a> */}
-              <a href="#collection" className="mobile-drawer-link" onClick={(e) => { e.preventDefault(); setMobileMenuOpen(false); setSelectedProduct(null); setShowContactPage(false); setShowStoriesPage(false); setShowCollectionPage(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+              <a href="#collection" className="mobile-drawer-link" onClick={(e) => { e.preventDefault(); setMobileMenuOpen(false); navigateToView('collection'); }}
               >
                 <span>01</span> Collection
               </a>
@@ -327,10 +354,7 @@ function StorefrontContent() {
                 onClick={(e) => {
                   e.preventDefault();
                   setMobileMenuOpen(false);
-                  setSelectedProduct(null);
-                  setShowContactPage(false);
-                  setShowStoriesPage(true); setShowCollectionPage(false);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  navigateToView('stories', displayProducts[0] || null);
                 }}
               >
                 <span>02</span> Stories
@@ -341,9 +365,7 @@ function StorefrontContent() {
                 onClick={(e) => {
                   e.preventDefault();
                   setMobileMenuOpen(false);
-                  setShowStoriesPage(false);
-                  setShowContactPage(true); setShowCollectionPage(false);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  navigateToView('contact');
                 }}
               >
                 <span>03</span> Contact Us
@@ -372,7 +394,7 @@ function StorefrontContent() {
           <CollectionPage 
             products={products}
             loading={loadingProducts}
-            onSelectProduct={(p) => { setSelectedProduct(p); setShowCollectionPage(false); }}
+            onSelectProduct={(p) => navigateToView('product', p)}
             onQuickAdd={(e, p) => { e.stopPropagation(); addItem(p.variants[0]?.id || p.id, 1); }}
           />
         </main>
@@ -380,38 +402,36 @@ function StorefrontContent() {
         <main>
           <StoriesPage 
             products={displayProducts.slice(0,4)} 
-            initialProductId={selectedProduct?.id || displayProducts[0]?.id || ""} 
-            onBack={() => {
-              setShowStoriesPage(false);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onSelectProduct={(p) => {
-              setSelectedProduct(p);
-              setShowStoriesPage(false);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            initialProductId={storyProductId || displayProducts[0]?.id || ""} 
+            onBack={() => navigateToView('home')}
+            onSelectProduct={(p) => navigateToView('product', p)}
+          />
+        </main>
+      ) : showAboutPage ? (
+        <main>
+          <AboutPage
+            onClose={() => navigateToView('home')}
+            onNavigateToCollection={() => navigateToView('collection')}
+            onNavigateToContact={() => navigateToView('contact')}
           />
         </main>
       ) : showTermsPage ? (
         <main>
-          <TermsPage onClose={() => { setShowTermsPage(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+          <TermsPage onClose={() => navigateToView('home')} />
         </main>
       ) : showShippingPage ? (
         <main>
-          <ShippingPage onClose={() => { setShowShippingPage(false); setShowTermsPage(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+          <ShippingPage onClose={() => navigateToView('home')} />
         </main>
       ) : showRefundsPage ? (
         <main>
-          <RefundsPage onClose={() => { setShowRefundsPage(false); setShowShippingPage(false); setShowTermsPage(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+          <RefundsPage onClose={() => navigateToView('home')} />
         </main>
       ) : showContactPage ? (
         <main>
           <ContactPage 
             videoUrl={contactVideoUrl}
-            onBack={() => {
-              setShowContactPage(false);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }} 
+            onBack={() => navigateToView('home')} 
           />
         </main>
       ) : selectedProduct ? (
@@ -419,11 +439,8 @@ function StorefrontContent() {
           <ProductDetailPage
             product={selectedProduct}
             allProducts={displayProducts}
-            onBack={() => {
-              setSelectedProduct(null);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onSelectProduct={(p) => setSelectedProduct(p)}
+            onBack={() => navigateToView('home')}
+            onSelectProduct={(p) => navigateToView('product', p)}
           />
         </main>
       ) : (
@@ -495,7 +512,7 @@ function StorefrontContent() {
                       key={product.id}
                       product={product}
                       index={idx}
-                      onSelect={(p) => setSelectedProduct(p)}
+                      onSelect={(p) => navigateToView('product', p)}
                       onQuickAdd={handleQuickAdd}
                       loading={cartLoading}
                     />
@@ -524,7 +541,7 @@ function StorefrontContent() {
               
               <button 
                 className="btn-stories"
-                onClick={() => { setSelectedProduct(displayProducts[0]); setShowContactPage(false); setShowCollectionPage(false); setShowStoriesPage(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                onClick={() => navigateToView('stories', displayProducts[0] || null)}
               >
                 STORIES
               </button>
@@ -549,16 +566,20 @@ Culture x Streetwear</div>
               <h4>Pages</h4>
               <ul className="footer-nav">
                 <li>
-                  <a href="#collection" onClick={(e) => { e.preventDefault(); setSelectedProduct(null); setShowContactPage(false); setShowStoriesPage(false); setShowCollectionPage(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
+                  <a href="#collection" onClick={(e) => { e.preventDefault(); navigateToView('collection'); }}>
                     Collection
                   </a>
                 </li>
                 <li>
-                  <a href="#stories" onClick={(e) => { e.preventDefault(); setSelectedProduct(null); setShowContactPage(false); setShowCollectionPage(false); setShowStoriesPage(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+                  <a href="#stories" onClick={(e) => { e.preventDefault(); navigateToView('stories', displayProducts[0] || null); }}>
                     Stories
                   </a>
                 </li>
-                <li><a href="#about" onClick={(e) => e.preventDefault()}>About</a></li>
+                <li>
+                  <a href="#about" onClick={(e) => { e.preventDefault(); navigateToView('about'); }}>
+                    About
+                  </a>
+                </li>
               </ul>
             </div>
             <div className="footer-col">
@@ -596,9 +617,9 @@ Culture x Streetwear</div>
             <div className="footer-col">
               <h4>Policy</h4>
               <ul className="footer-nav">
-                <li><a href="#" onClick={(e) => { e.preventDefault(); setSelectedProduct(null); setShowStoriesPage(false); setShowCollectionPage(false); setShowContactPage(false); setShowRefundsPage(false); setShowShippingPage(false); setShowTermsPage(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Terms and Condition</a></li>
-                  <li><a href="#" onClick={(e) => { e.preventDefault(); setSelectedProduct(null); setShowStoriesPage(false); setShowCollectionPage(false); setShowContactPage(false); setShowRefundsPage(false); setShowShippingPage(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Shipping Policy</a></li>
-                <li><a href="#" onClick={(e) => { e.preventDefault(); setSelectedProduct(null); setShowStoriesPage(false); setShowCollectionPage(false); setShowContactPage(false); setShowShippingPage(false); setShowTermsPage(false); setShowRefundsPage(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Refund & Returns Policy</a></li>
+                <li><a href="#" onClick={(e) => { e.preventDefault(); navigateToView('terms'); }}>Terms and Condition</a></li>
+                <li><a href="#" onClick={(e) => { e.preventDefault(); navigateToView('shipping'); }}>Shipping Policy</a></li>
+                <li><a href="#" onClick={(e) => { e.preventDefault(); navigateToView('refunds'); }}>Refund & Returns Policy</a></li>
               </ul>
             </div>
           </div>
@@ -615,16 +636,7 @@ Culture x Streetwear</div>
       {/* Slide-over Cart Drawer */}
       
       <CartDrawer 
-        onNavigateToCollection={() => {
-          setSelectedProduct(null);
-          setShowContactPage(false);
-          setShowStoriesPage(false);
-          setShowTermsPage(false);
-          setShowShippingPage(false);
-          setShowRefundsPage(false);
-          setShowCollectionPage(true);
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }}
+        onNavigateToCollection={() => navigateToView('collection')}
       />
 
       {/* Interactive Live Search & Filter Modal */}
@@ -632,12 +644,12 @@ Culture x Streetwear</div>
         isOpen={searchOpen}
         onClose={() => setSearchOpen(false)}
         products={displayProducts}
-        onSelectProduct={(p) => setSelectedProduct(p)}
+        onSelectProduct={(p) => navigateToView('product', p)}
         onQuickAdd={handleQuickAdd}
       />
 
       {/* Global Newsletter Popup */}
-      <NewsletterPopup />
+      {/* <NewsletterPopup /> */}
     </>
   );
 }
